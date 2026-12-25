@@ -1,0 +1,46 @@
+# 给自己的 Nomad 集群打镜像，只推到 GHCR，不用 Docker Hub 密钥。
+# PR 和分支推送都按提交号打标签：ghcr.io/whataniceboy/neko-master:<完整提交号>
+# 部署：把 infra-cluster 仓库 jobs/neko-master.nomad.hcl 里的镜像换成新的提交号。
+name: Cluster Image
+
+on:
+  push:
+    branches: [feat/merged-backend-view]
+  pull_request:
+    branches: [feat/merged-backend-view]
+
+concurrency:
+  group: cluster-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # 别人 fork 过来的 PR 没有写权限，不打包
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ env.SHA }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
